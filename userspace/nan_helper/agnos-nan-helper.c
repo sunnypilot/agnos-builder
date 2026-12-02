@@ -29,7 +29,6 @@
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
 #include <openssl/evp.h>
-#include <openssl/sha.h>
 
 #include "qca_nan_wmi.h"
 
@@ -325,9 +324,6 @@ static int nan_publish_service(struct helper_state *st, const char *service_name
   for (size_t i = 0; i < len; i++) lowered[i] = (char)tolower((unsigned char)service_name[i]);
   lowered[len] = '\0';
 
-  uint8_t digest[SHA256_DIGEST_LENGTH];
-  SHA256((const unsigned char *)lowered, len, digest);
-
   uint8_t buf[256];
   memset(buf, 0, sizeof(buf));
   NanPublishServiceReqMsg *msg = (NanPublishServiceReqMsg *)buf;
@@ -343,7 +339,7 @@ static int nan_publish_service(struct helper_state *st, const char *service_name
   msg->params.connmap = 0x01;   /* NDP supported */
 
   size_t off = sizeof(NanPublishServiceReqMsg);
-  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_SERVICE_NAME, digest, NAN_SERVICE_HASH_LEN);
+  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_SERVICE_NAME, lowered, (uint16_t)len);
   msg->fwHeader.msgLen = (uint16_t)off;
 
   int rc = send_vendor_cmd(st, QCA_NL80211_VENDOR_SUBCMD_NAN, buf, off);
@@ -411,8 +407,22 @@ static int vendor_event_cb(struct nl_msg *msg, void *arg) {
   if (!tb[NL80211_ATTR_VENDOR_ID] || !tb[NL80211_ATTR_VENDOR_SUBCMD] || !tb[NL80211_ATTR_VENDOR_DATA]) {
     return NL_OK;
   }
-  if (nla_get_u32(tb[NL80211_ATTR_VENDOR_ID]) != QCA_NL80211_VENDOR_ID ||
-      nla_get_u32(tb[NL80211_ATTR_VENDOR_SUBCMD]) != QCA_NL80211_VENDOR_SUBCMD_NDP) {
+  if (nla_get_u32(tb[NL80211_ATTR_VENDOR_ID]) != QCA_NL80211_VENDOR_ID) {
+    return NL_OK;
+  }
+  uint32_t vsubcmd = nla_get_u32(tb[NL80211_ATTR_VENDOR_SUBCMD]);
+  if (vsubcmd == QCA_NL80211_VENDOR_SUBCMD_NAN) {
+    if (nla_len(tb[NL80211_ATTR_VENDOR_DATA]) >= (int)sizeof(NanMsgHeader)) {
+      const NanMsgHeader *nh = (const NanMsgHeader *)nla_data(tb[NL80211_ATTR_VENDOR_DATA]);
+      fprintf(stderr, "nan event msgId=%u handle=%u tx=%u len=%u\n",
+              nh->msgId, nh->handle, nh->transactionId, nh->msgLen);
+      if (nh->msgId == 8 /* NAN_MSG_ID_PUBLISH_SERVICE_RSP */) {
+        st->publish_handle = nh->handle;
+      }
+    }
+    return NL_OK;
+  }
+  if (vsubcmd != QCA_NL80211_VENDOR_SUBCMD_NDP) {
     return NL_OK;
   }
 
@@ -421,11 +431,13 @@ static int vendor_event_cb(struct nl_msg *msg, void *arg) {
   if (!ndp_tb[QCA_WLAN_VENDOR_ATTR_NDP_SUBCMD]) return NL_OK;
 
   uint32_t subcmd = nla_get_u32(ndp_tb[QCA_WLAN_VENDOR_ATTR_NDP_SUBCMD]);
+  fprintf(stderr, "ndp event subcmd=%u\n", subcmd);
   if (subcmd == QCA_WLAN_VENDOR_ATTR_NDP_DATA_REQUEST_IND &&
       ndp_tb[QCA_WLAN_VENDOR_ATTR_NDP_INSTANCE_ID] && st->publishing) {
     uint32_t ndp_id = nla_get_u32(ndp_tb[QCA_WLAN_VENDOR_ATTR_NDP_INSTANCE_ID]);
     st->active_ndp_id = ndp_id;
-    ndp_send_responder_accept(st, ndp_id);
+    int arc = ndp_send_responder_accept(st, ndp_id);
+    fprintf(stderr, "ndp responder accept id=%u rc=%d\n", ndp_id, arc);
   } else if (subcmd == QCA_WLAN_VENDOR_ATTR_NDP_END_IND) {
     st->active_ndp_id = 0;
   }
