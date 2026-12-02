@@ -1,0 +1,13 @@
+[Unit]
+Description=AGNOS Wi-Fi Aware (NAN/NDP) nl80211 helper
+After=wifi.service
+
+[Service]
+Type=simple
+ExecStart=/usr/comma/agnos-nan-helper --systemd-socket
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+RuntimeDirectory=sunnylink-p2p
+RuntimeDirectoryMode=0750
+Group=netdev
+Restart=on-failure

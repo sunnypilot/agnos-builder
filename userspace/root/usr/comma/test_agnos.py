@@ -4,6 +4,7 @@ import fcntl
 import glob
 import importlib
 import importlib.metadata
+import json
 import os
 import shutil
 import socket
@@ -277,6 +278,19 @@ class TestAgnos(unittest.TestCase):
     with ParamToggle("AdbEnabled", "adb-param-watcher.service", "adbd") as p:
       self.assertTrue(p.set(False, lambda: not is_active("adbd") and not gadget_bound()))
       self.assertTrue(p.set(True, lambda: is_active("adbd") and gadget_bound()))
+
+  def test_wifi_p2p_nan(self):
+    self.assertTrue(is_active("agnos-nan-helper.socket"))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+      s.settimeout(5)
+      s.connect("/run/sunnylink-p2p/nan.sock")
+      s.sendall(b'{"cmd":"probe"}\n')
+      resp = json.loads(s.recv(4096).decode())
+    self.assertTrue(resp.get("ok"), resp)
+    self.assertTrue(resp.get("nan_ready"), resp)
+    rules = run("sudo", "ip6tables", "-S", "INPUT")
+    self.assertIn("-i nan_data+ -p tcp -m tcp --dport 8443 -j ACCEPT", rules)
+    self.assertIn("-i nan_data+ -j DROP", rules)
 
 
 if __name__ == "__main__":

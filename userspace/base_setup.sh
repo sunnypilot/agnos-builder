@@ -33,6 +33,8 @@ apt-get install --no-install-recommends -yq \
     libgles-dev \
     libgles1 \
     libgles2 \
+    libnl-3-200 \
+    libnl-genl-3-200 \
     libnss-myhostname \
     llvm-20 \
     locales \

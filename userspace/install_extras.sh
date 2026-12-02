@@ -9,6 +9,7 @@ apt-get update && apt-get install -y --no-install-recommends \
   hyperfine \
   iperf \
   iperf3 \
+  iw \
   rfkill \
   ripgrep \
   ncdu \

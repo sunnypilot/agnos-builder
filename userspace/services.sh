@@ -10,6 +10,7 @@ systemctl enable lte.service
 systemctl enable modem.service
 systemctl enable magic.service
 systemctl enable wifi.service
+systemctl enable agnos-nan-helper.socket
 systemctl enable power_monitor.service
 systemctl enable power_drop_monitor.service
 systemctl enable brightnessd.service

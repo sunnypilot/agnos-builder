@@ -1,0 +1,12 @@
+[Unit]
+Description=Socket for AGNOS Wi-Fi Aware (NAN/NDP) helper
+
+[Socket]
+ListenStream=/run/sunnylink-p2p/nan.sock
+SocketUser=root
+SocketGroup=netdev
+SocketMode=0660
+DirectoryMode=0750
+
+[Install]
+WantedBy=sockets.target
