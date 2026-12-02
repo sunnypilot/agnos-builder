@@ -134,10 +134,10 @@ static int probe_wiphy_cb(struct nl_msg *msg, void *arg) {
   struct nlattr *tb[NL80211_ATTR_MAX + 1];
   nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0), NULL);
 
-  if (!tb[NL80211_ATTR_VENDOR_DATA]) return NL_OK;
+  if (!tb[NL80211_ATTR_VENDOR_COMMANDS]) return NL_OK;
   struct nlattr *attr;
   int rem;
-  nla_for_each_nested(attr, tb[NL80211_ATTR_VENDOR_DATA], rem) {
+  nla_for_each_nested(attr, tb[NL80211_ATTR_VENDOR_COMMANDS], rem) {
     if (nla_len(attr) >= (int)sizeof(struct nl80211_vendor_cmd_info)) {
       const struct nl80211_vendor_cmd_info *info = nla_data(attr);
       if (info->vendor_id == QCA_NL80211_VENDOR_ID) {
