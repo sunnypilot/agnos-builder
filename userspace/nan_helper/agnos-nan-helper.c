@@ -134,10 +134,10 @@ static int probe_wiphy_cb(struct nl_msg *msg, void *arg) {
   struct nlattr *tb[NL80211_ATTR_MAX + 1];
   nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0), NULL);
 
-  if (!tb[NL80211_ATTR_VENDOR_COMMANDS]) return NL_OK;
+  if (!tb[NL80211_ATTR_VENDOR_DATA]) return NL_OK;
   struct nlattr *attr;
   int rem;
-  nla_for_each_nested(attr, tb[NL80211_ATTR_VENDOR_COMMANDS], rem) {
+  nla_for_each_nested(attr, tb[NL80211_ATTR_VENDOR_DATA], rem) {
     if (nla_len(attr) >= (int)sizeof(struct nl80211_vendor_cmd_info)) {
       const struct nl80211_vendor_cmd_info *info = nla_data(attr);
       if (info->vendor_id == QCA_NL80211_VENDOR_ID) {
@@ -149,6 +149,18 @@ static int probe_wiphy_cb(struct nl_msg *msg, void *arg) {
   return NL_OK;
 }
 
+static int dump_finish_cb(struct nl_msg *msg, void *arg) {
+  (void)msg;
+  *(int *)arg = 1;
+  return NL_SKIP;
+}
+
+static int dump_error_cb(struct sockaddr_nl *nla, struct nlmsgerr *err, void *arg) {
+  (void)nla;
+  *(int *)arg = err->error ? err->error : -EIO;
+  return NL_STOP;
+}
+
 static int probe_nan_support(struct helper_state *st, bool *nan_ok, bool *ndp_ok) {
   *nan_ok = false;
   *ndp_ok = false;
@@ -156,19 +168,41 @@ static int probe_nan_support(struct helper_state *st, bool *nan_ok, bool *ndp_ok
   if (st->wlan_ifindex == 0) return -ENODEV;
 
   struct nl_msg *msg = nlmsg_alloc();
-  if (!msg) return -ENOMEM;
+  struct nl_cb *cb = nl_cb_alloc(NL_CB_DEFAULT);
+  if (!msg || !cb) {
+    if (msg) nlmsg_free(msg);
+    if (cb) nl_cb_put(cb);
+    return -ENOMEM;
+  }
 
   struct probe_ctx ctx = {false, false};
+  int done = 0;
   if (!genlmsg_put(msg, 0, 0, st->nl80211_id, 0, NLM_F_DUMP, NL80211_CMD_GET_WIPHY, 0) ||
       nla_put_flag(msg, NL80211_ATTR_SPLIT_WIPHY_DUMP)) {
     nlmsg_free(msg);
+    nl_cb_put(cb);
     return -EINVAL;
   }
 
-  nl_socket_modify_cb(st->cmd_sock, NL_CB_VALID, NL_CB_CUSTOM, probe_wiphy_cb, &ctx);
-  int rc = nl_send_sync(st->cmd_sock, msg);
-  nl_socket_modify_cb(st->cmd_sock, NL_CB_VALID, NL_CB_DEFAULT, NULL, NULL);
-  if (rc < 0) return rc;
+  nl_cb_set(cb, NL_CB_VALID, NL_CB_CUSTOM, probe_wiphy_cb, &ctx);
+  nl_cb_set(cb, NL_CB_FINISH, NL_CB_CUSTOM, dump_finish_cb, &done);
+  nl_cb_err(cb, NL_CB_CUSTOM, dump_error_cb, &done);
+
+  int rc = nl_send_auto(st->cmd_sock, msg);
+  nlmsg_free(msg);
+  if (rc < 0) {
+    nl_cb_put(cb);
+    return rc;
+  }
+  while (done == 0) {
+    int r = nl_recvmsgs(st->cmd_sock, cb);
+    if (r < 0) {
+      done = r;
+      break;
+    }
+  }
+  nl_cb_put(cb);
+  if (done < 0) return done;
 
   *nan_ok = ctx.has_nan;
   *ndp_ok = ctx.has_ndp;
