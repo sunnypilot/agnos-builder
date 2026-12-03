@@ -2,12 +2,15 @@
 
 # for all the non-essential nice to haves
 
-apt-fast update && apt-fast install -y --no-install-recommends \
+apt-get update && apt-get install -y --no-install-recommends \
   bash-completion \
+  bluez \
   btop \
   hyperfine \
   iperf \
   iperf3 \
+  iw \
+  rfkill \
   ripgrep \
   ncdu \
   ncurses-bin \

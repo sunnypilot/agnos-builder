@@ -17,6 +17,13 @@ RUN apt-get update && apt-get install -yq --no-install-recommends \
 COPY ./userspace/build_adbd.sh ./userspace/adbd-linux.patch /tmp/agnos/
 RUN /tmp/agnos/build_adbd.sh
 
+# Socket-activated QCA nl80211 Wi-Fi Aware (NAN + NDP) helper.
+FROM agnos-compiler AS agnos-compiler-nan-helper
+RUN apt-get update && apt-get install -yq --no-install-recommends \
+    clang libnl-3-dev libnl-genl-3-dev libssl-dev pkg-config
+COPY ./userspace/nan_helper/ /tmp/agnos/nan_helper/
+RUN /tmp/agnos/nan_helper/build_nan_helper.sh
+
 # Qualcomm graphics without Wayland or OpenCL runtime dependencies
 FROM agnos-compiler AS agnos-compiler-graphics
 RUN apt-get update && apt-get install -yq --no-install-recommends patchelf
@@ -70,6 +77,7 @@ RUN /tmp/agnos/openpilot_python_dependencies.sh
 FROM agnos-base AS agnos
 
 COPY --from=agnos-compiler-adbd /tmp/agnos/adbd /usr/comma/adbd
+COPY --from=agnos-compiler-nan-helper /tmp/agnos/agnos-nan-helper /usr/comma/agnos-nan-helper
 COPY --from=agnos-compiler-adbd /tmp/adbd-build/packages/modules/adb/NOTICE /usr/share/doc/adbd/NOTICE
 COPY --from=agnos-compiler-graphics /tmp/agnos/graphics/ /usr/lib/aarch64-linux-gnu/
 
@@ -121,6 +129,10 @@ RUN --mount=type=bind,source=userspace/root,target=/tmp/agnos/root \
 # Compile the vendor Ghostty definition supplied by the root filesystem overlay.
 RUN tic -x -o /usr/share/terminfo /usr/share/terminfo/ghostty.terminfo && \
     rm /usr/share/terminfo/ghostty.terminfo
+# The standalone apps share their Python runtime and native libraries.
+RUN tar -xJf /usr/comma/agnos-apps.tar.xz -C /usr/comma && \
+    rm /usr/comma/agnos-apps.tar.xz && \
+    for app in setup reset updater; do ln -sfn agnos-apps/$app /usr/comma/$app; done
 COPY ./userspace/root/home/$USERNAME/.config/ /root/.config
 
 # These vendor libraries retain unused PCRE dependencies from their original GLib build.
@@ -138,6 +150,8 @@ COPY ./output/linux-headers/include/ /usr/include/
 
 COPY ./userspace/irsc_util.c /tmp/agnos/
 RUN clang -O2 -Wall -Wextra -Werror -o /usr/bin/irsc_util /tmp/agnos/irsc_util.c && rm /tmp/agnos/irsc_util.c
+COPY ./userspace/screen.c /tmp/agnos/
+RUN clang -O2 -Wall -Wextra -Werror -o /usr/comma/screen /tmp/agnos/screen.c && chmod u+s /usr/comma/screen && rm /tmp/agnos/screen.c
 
 COPY ./userspace/power_burn/power_burn_max.c /tmp/agnos/
 RUN clang -O2 -o /home/$USERNAME/power_burn_max /tmp/agnos/power_burn_max.c \
@@ -147,6 +161,14 @@ RUN clang -O2 -o /home/$USERNAME/power_burn_max /tmp/agnos/power_burn_max.c \
 # Setup systemd services
 COPY ./userspace/services.sh /tmp/agnos
 RUN /tmp/agnos/services.sh
+
+RUN mkdir -p /lib/firmware && ln -sT /bt_firmware/image /lib/firmware/qca && \
+    sed -i -e 's/^#\?AutoEnable=.*/AutoEnable=false/' \
+           -e 's/^#\?ControllerMode = .*/ControllerMode = le/' \
+           -e 's/^#\?Privacy = .*/Privacy = device/' /etc/bluetooth/main.conf && \
+    grep -qx 'AutoEnable=false' /etc/bluetooth/main.conf && \
+    grep -qx 'ControllerMode = le' /etc/bluetooth/main.conf && \
+    grep -qx 'Privacy = device' /etc/bluetooth/main.conf
 
 # Prefer ipv4 over ipv6
 RUN echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
