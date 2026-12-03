@@ -232,12 +232,14 @@ static int nan_enable(struct helper_state *st) {
   size_t off = sizeof(NanMsgHeader);
   uint8_t master_pref = 128;
   uint8_t one = 1;
-  uint8_t sid_beacon = 1;
-  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_MASTER_PREFERENCE, &master_pref, 1);
+  uint16_t cluster_low = 0x0000;
+  uint16_t cluster_high = 0xFFFF;
   off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_24G_SUPPORT, &one, 1);
   off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_5G_SUPPORT, &one, 1);
-  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_5G_SYNC_DISC, &one, 1);
-  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_SID_BEACON, &sid_beacon, 1);
+  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_SID_BEACON, &one, 1);
+  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_MASTER_PREFERENCE, &master_pref, 1);
+  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_CLUSTER_ID_LOW, &cluster_low, sizeof(cluster_low));
+  off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_CLUSTER_ID_HIGH, &cluster_high, sizeof(cluster_high));
   hdr->msgLen = (uint16_t)off;
 
   int rc = send_vendor_cmd(st, QCA_NL80211_VENDOR_SUBCMD_NAN, buf, off);
@@ -336,7 +338,7 @@ static int nan_publish_service(struct helper_state *st, const char *service_name
   msg->params.publishType = 2;  /* Both unsolicited & solicited */
   msg->params.txType = 0;       /* Broadcast */
   msg->params.matchAlg = 0;
-  msg->params.connmap = 0x01;   /* NDP supported */
+  msg->params.connmap = 0;
 
   size_t off = sizeof(NanPublishServiceReqMsg);
   off = append_tlv(buf, off, sizeof(buf), NAN_TLV_TYPE_SERVICE_NAME, lowered, (uint16_t)len);
@@ -412,12 +414,16 @@ static int vendor_event_cb(struct nl_msg *msg, void *arg) {
   }
   uint32_t vsubcmd = nla_get_u32(tb[NL80211_ATTR_VENDOR_SUBCMD]);
   if (vsubcmd == QCA_NL80211_VENDOR_SUBCMD_NAN) {
-    if (nla_len(tb[NL80211_ATTR_VENDOR_DATA]) >= (int)sizeof(NanMsgHeader)) {
-      const NanMsgHeader *nh = (const NanMsgHeader *)nla_data(tb[NL80211_ATTR_VENDOR_DATA]);
-      fprintf(stderr, "nan event msgId=%u handle=%u tx=%u len=%u\n",
-              nh->msgId, nh->handle, nh->transactionId, nh->msgLen);
-      if (nh->msgId == 8 /* NAN_MSG_ID_PUBLISH_SERVICE_RSP */) {
-        st->publish_handle = nh->handle;
+    struct nlattr *nan_attr;
+    int nan_rem;
+    nla_for_each_nested(nan_attr, tb[NL80211_ATTR_VENDOR_DATA], nan_rem) {
+      if (nla_len(nan_attr) >= (int)sizeof(NanMsgHeader)) {
+        const NanMsgHeader *nh = (const NanMsgHeader *)nla_data(nan_attr);
+        fprintf(stderr, "nan event msgId=%u handle=%u tx=%u len=%u\n",
+                nh->msgId, nh->handle, nh->transactionId, nh->msgLen);
+        if (nh->msgId == NAN_MSG_ID_PUBLISH_SERVICE_RSP) {
+          st->publish_handle = nh->handle;
+        }
       }
     }
     return NL_OK;
