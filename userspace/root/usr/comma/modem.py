@@ -328,14 +328,23 @@ class Modem:
   def _configure_modem(self, modem_version: str):
     if not modem_version.startswith("EG25"):
       return
+    try:
+      with open("/sys/firmware/devicetree/base/model") as f:
+        is_tici = "tici" in f.read()
+    except OSError:
+      is_tici = False
+
     cmds = [
       # clear initial EPS bearer APN (some carriers reject the default)
       'AT+CGDCONT=0,"IP",""',
-
-      # SIM hot swap
-      'AT+QSIMDET=1,0',
-      'AT+QSIMSTAT=1',
-
+    ]
+    if not is_tici:
+      # SIM hot swap, not routed on comma 3 (tici)
+      cmds += [
+        'AT+QSIMDET=1,0',
+        'AT+QSIMSTAT=1',
+      ]
+    cmds += [
       # configure modem as data-centric
       'AT+QNVW=5280,0,"0102000000000000"',
       'AT+QNVFW="/nv/item_files/ims/IMS_enable",00',
