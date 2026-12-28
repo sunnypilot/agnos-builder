@@ -117,4 +117,11 @@ build_kernel() {
 }
 
 # Run build_kernel in container
-docker exec -u $(id -nu) $CONTAINER_ID bash -c "set -e; export DEFCONFIG=$DEFCONFIG DIR=$DIR TOOLS=$TOOLS TMP_DIR=$TMP_DIR OUTPUT_DIR=$OUTPUT_DIR BOOT_IMG=$BOOT_IMG; $(declare -f build_kernel); build_kernel"
+run_build() {
+  # each image starts clean, they have different configs
+  rm -rf $DIR/agnos-kernel-sdm845/out
+  docker exec -u $(id -nu) $CONTAINER_ID bash -c "set -e; export DEFCONFIG='$1' DIR=$DIR TOOLS=$TOOLS TMP_DIR=$TMP_DIR OUTPUT_DIR=$OUTPUT_DIR BOOT_IMG=$2; $(declare -f build_kernel); build_kernel"
+}
+# the comma three has its NVMe on PCIe, which is off for the 3X and four to boot faster
+run_build "$DEFCONFIG tici_pcie.config" ./boot_tici.img
+run_build $DEFCONFIG $BOOT_IMG

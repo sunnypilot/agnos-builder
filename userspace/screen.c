@@ -99,7 +99,7 @@ static int rotation(void) {
     fclose(f);
   }
   if (!strcmp(model, "comma mici")) return 3;
-  if (!strcmp(model, "comma tizi")) return 1;
+  if (!strcmp(model, "comma tizi") || !strcmp(model, "comma tici")) return 1;
   return 0;
 }
 

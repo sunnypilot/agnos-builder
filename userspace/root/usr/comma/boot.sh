@@ -89,10 +89,55 @@ function mount_persist {
   mount_part persist /persist -o ro,discard,nosuid,nodev,noexec
 }
 
+function is_tici {
+  grep -q "comma tici" /sys/firmware/devicetree/base/model
+}
+
+# older AGNOS left these as links into the read-only rootfs, and mount_data touches them
+function tici_copy_zoneinfo {
+  is_tici || return 0
+  local f
+  for f in /data/etc/timezone /data/etc/localtime; do
+    [ -L "$f" ] || continue
+    cp --remove-destination "$(readlink -f "$f")" "$f" || rm -f "$f"
+  done
+}
+
+# the comma three keeps its drives on an NVMe
+function tici_mount_nvme {
+  is_tici || return 0
+  wait_mount /data
+  mkdir -p /data/media
+
+  local start=$SECONDS
+  until [ -b /dev/nvme0n1 ]; do
+    (( SECONDS - start < PARTITION_TIMEOUT )) || { echo "nvme0n1 not found"; return 0; }
+    sleep 0.1
+  done
+  mount -o discard,nosuid,nodev /dev/nvme0n1 /data/media || { echo "nvme0n1 not mounted"; return 0; }
+  chown comma: /data/media
+}
+
+# the USB hub has the internal panda and the modem behind it. never export GPIO 41, it's the SSD power
+function tici_setup_gpios {
+  is_tici || return 0
+  local p d ret=0
+  for p in 30 32 33 1264; do # HUB_RST_N, GPS_RST_N, GPS_SAFEBOOT_N, POWER ALERT
+    d=/sys/class/gpio/gpio$p
+    echo "$p" > /sys/class/gpio/export || ret=1
+    chgrp -f gpio "$d" "$d"/{active_low,direction,edge,value} || ret=1
+    chmod -f 770 "$d" "$d"/{active_low,direction,edge,value} || ret=1
+  done
+  echo out > /sys/class/gpio/gpio30/direction || ret=1
+  echo 1 > /sys/class/gpio/gpio30/value || ret=1
+  return $ret
+}
+
 function mount_data {
   mount_part userdata /data -o discard,noatime,nodiratime,nosuid,nodev
   # first, so comma.sh can still clean up /data if something below fails
   chown comma: /data
+  tici_copy_zoneinfo
   rm -rf /data/tmp
   # the rootfs symlinks /etc paths to these, and /data/persist is served to the modem and DSPs
   # through /system/rfs
@@ -359,6 +404,8 @@ run_init set_firmware_timeout
 run_init set_hostname
 run_init setup_devices
 run_init setup_gpios
+run_init tici_mount_nvme
+run_init tici_setup_gpios
 
 RET=0
 for pid in "${PIDS[@]}"; do

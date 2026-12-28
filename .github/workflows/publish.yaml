@@ -69,6 +69,7 @@ jobs:
         mkdir -p upload/$VERSION
         mv output/ota/*.img.xz output/ota/*.img upload/
         cp output/ota/ota.json upload/$VERSION/agnos.json
+        cp output/ota/agnos_tici.json upload/$VERSION/agnos_tici.json
         cp output/ota/all-partitions.json upload/$VERSION/all-partitions.json
         ls -la upload upload/$VERSION
 

@@ -93,6 +93,13 @@ def perform_controlled_shutdown():
 
   update_param("SHUTDOWN", v_initial, i_initial, v_now, i_now)
 
+  if os.path.ismount("/data/media"):
+    try:
+      printk("Unmount NVMe")
+      subprocess.call(["/usr/bin/umount", "-l", "/data/media"])
+    except Exception:
+      pass
+
   set_screen_power(False)
 
   printk("Halt")

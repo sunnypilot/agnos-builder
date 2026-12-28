@@ -62,6 +62,10 @@ PARTITIONS = [
   Partition('userdata_89', OUTPUT_DIR / 'userdata_89.img', False, False, True, True),
 ]
 
+# the 3X and four bootloaders brick a comma three, it gets the ones from AGNOS 12.8
+TICI_PARTITIONS = [Partition(n, FIRMWARE_DIR / 'tici' / f'{n}.img', True, True, True, False) for n in ('xbl', 'xbl_config', 'abl', 'aop', 'devcfg')]
+TICI_PARTITIONS.append(Partition('boot', OUTPUT_DIR / 'boot_tici.img', True, True, True, False))
+
 
 def file_checksum(fn):
   sha256 = hashlib.sha256()
@@ -221,5 +225,13 @@ if __name__ == "__main__":
 
     with open(OTA_OUTPUT_DIR / output_fn, "w") as out:
       json.dump(processed_files, out, indent=2)
+
+  tici_files = [process_file(p, checksum(p)) for p in TICI_PARTITIONS] + [deepcopy(f) for f, _ in files if f["name"] == "system"]
+  for f in tici_files:
+    f["url"] = f["url"].format(remote_url=AGNOS_UPDATE_URL)
+    if "alt" in f:
+      f["alt"]["url"] = f["alt"]["url"].format(remote_url=AGNOS_UPDATE_URL)
+  with open(OTA_OUTPUT_DIR / "agnos_tici.json", "w") as out:
+    json.dump(tici_files, out, indent=2)
 
   print("Done")
