@@ -39,7 +39,6 @@ apt-get install --no-install-recommends -yq \
     lsof \
     make \
     network-manager \
-    nvme-cli \
     openssh-client \
     openssh-server \
     openssl \

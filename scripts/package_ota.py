@@ -62,6 +62,10 @@ PARTITIONS = [
   Partition('userdata_89', OUTPUT_DIR / 'userdata_89.img', False, False, True, True),
 ]
 
+# only these may be written on a comma three, its bootloaders are not the 3X and four ones
+TICI_BOOT = Partition('boot', OUTPUT_DIR / 'boot_tici.img', True, True, True, False)
+TICI_PARTITIONS = {'boot', 'system'}
+
 
 def file_checksum(fn):
   sha256 = hashlib.sha256()
@@ -221,5 +225,14 @@ if __name__ == "__main__":
 
     with open(OTA_OUTPUT_DIR / output_fn, "w") as out:
       json.dump(processed_files, out, indent=2)
+
+  tici_files = [process_file(TICI_BOOT, checksum(TICI_BOOT))] + [deepcopy(f) for f, _ in files if f["name"] == "system"]
+  assert len(tici_files) == 2 and {f["name"] for f in tici_files} == TICI_PARTITIONS
+  for f in tici_files:
+    f["url"] = f["url"].format(remote_url=AGNOS_UPDATE_URL)
+    if "alt" in f:
+      f["alt"]["url"] = f["alt"]["url"].format(remote_url=AGNOS_UPDATE_URL)
+  with open(OTA_OUTPUT_DIR / "agnos_tici.json", "w") as out:
+    json.dump(tici_files, out, indent=2)
 
   print("Done")

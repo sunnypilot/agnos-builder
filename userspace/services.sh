@@ -40,8 +40,6 @@ systemctl disable motd-news.timer
 systemctl disable systemd-pstore.service
 systemctl mask systemd-backlight@.service
 systemctl mask alsa-restore.service
-# nvme-cli ships NVMe-oF/FC autoconnect units; only local PCIe NVMe is used on comma 3 (tici)
-systemctl mask nvmf-autoconnect.service nvmefc-boot-connections.service
 
 # boot.sh mounts a fresh /tmp, and this would delete what's already using it
 ln -s /dev/null /etc/tmpfiles.d/tmp.conf

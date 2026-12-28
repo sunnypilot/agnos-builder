@@ -89,42 +89,63 @@ function mount_persist {
   mount_part persist /persist -o ro,discard,nosuid,nodev,noexec
 }
 
+function is_tici {
+  grep -q "comma tici" /sys/firmware/devicetree/base/model
+}
+
+# older AGNOS left these as links into the read-only rootfs, and mount_data touches them
+function tici_copy_zoneinfo {
+  is_tici || return 0
+  local f
+  for f in /data/etc/timezone /data/etc/localtime; do
+    [ -L "$f" ] || continue
+    cp --remove-destination "$(readlink -f "$f")" "$f" || rm -f "$f"
+  done
+}
+
+# the comma three keeps its drives on an NVMe
+function tici_mount_nvme {
+  is_tici || return 0
+  wait_mount /data
+  mkdir -p /data/media
+
+  local start=$SECONDS
+  until [ -b /dev/nvme0n1 ]; do
+    (( SECONDS - start < PARTITION_TIMEOUT )) || { echo "nvme0n1 not found"; return 0; }
+    sleep 0.1
+  done
+  mount -o discard,nosuid,nodev /dev/nvme0n1 /data/media || { echo "nvme0n1 not mounted"; return 0; }
+  chown comma: /data/media
+}
+
+# the USB hub has the internal panda and the modem behind it. never export GPIO 41, it's the SSD power
+function tici_setup_gpios {
+  is_tici || return 0
+  local p d ret=0
+  for p in 30 32 33 1264; do # HUB_RST_N, GPS_RST_N, GPS_SAFEBOOT_N, POWER ALERT
+    d=/sys/class/gpio/gpio$p
+    echo "$p" > /sys/class/gpio/export || ret=1
+    chgrp -f gpio "$d" "$d"/{active_low,direction,edge,value} || ret=1
+    chmod -f 770 "$d" "$d"/{active_low,direction,edge,value} || ret=1
+  done
+  echo out > /sys/class/gpio/gpio30/direction || ret=1
+  echo 1 > /sys/class/gpio/gpio30/value || ret=1
+  return $ret
+}
+
 function mount_data {
   mount_part userdata /data -o discard,noatime,nodiratime,nosuid,nodev
   # first, so comma.sh can still clean up /data if something below fails
   chown comma: /data
+  tici_copy_zoneinfo
   rm -rf /data/tmp
   # the rootfs symlinks /etc paths to these, and /data/persist is served to the modem and DSPs
   # through /system/rfs
   mkdir -p /data/etc/netplan /data/etc/NetworkManager/system-connections /data/ssh /data/tmp \
     /data/persist/hlos_rfs/shared /data/persist/rfs/shared \
     /data/persist/rfs/msm/adsp /data/persist/rfs/msm/mpss
-  # older AGNOS installs may have symlinks into read-only /usr/share/zoneinfo
-  [ -L /data/etc/timezone ] || touch /data/etc/timezone
-  [ -L /data/etc/localtime ] || touch /data/etc/localtime
+  touch /data/etc/timezone /data/etc/localtime
   chown comma: /data/ssh /data/tmp
-}
-
-function mount_nvme {
-  grep -q tici /sys/firmware/devicetree/base/model || return 0
-  wait_mount /data
-  mkdir -p /data/media
-  chown comma: /data/media
-
-  local start=$SECONDS
-  until [ -b /dev/nvme0n1 ]; do
-    if (( SECONDS - start >= PARTITION_TIMEOUT )); then
-      echo "nvme0n1 not found; continuing without /data/media NVMe mount" >&2
-      return 0
-    fi
-    sleep 0.1
-  done
-
-  if ! mount -o discard,nosuid,nodev /dev/nvme0n1 /data/media; then
-    echo "failed to mount /dev/nvme0n1 on /data/media; continuing" >&2
-    return 0
-  fi
-  chown comma: /data/media
 }
 
 function mount_cache {
@@ -290,10 +311,7 @@ function setup_devices {
     /dev/media* /dev/v4l-subdev* /dev/video* \
     /dev/sd* /dev/sg* \
     /dev/ttyMSM*
-  # comma 3 (tici) has no SPI panda, so /dev/spidev* may not exist
-  local spidev=()
-  [ -e /dev/spidev0.0 ] && spidev=(/dev/spidev*)
-  chmod 666 /dev/input/{event,mouse}* /dev/input/mice /dev/fuse /dev/net/tun "${spidev[@]}"
+  chmod 666 /dev/input/{event,mouse}* /dev/input/mice /dev/fuse /dev/net/tun /dev/spidev*
   chmod 664 /dev/rfkill
 
   # not every display and LED is on every device
@@ -340,7 +358,6 @@ function setup_gpios {
   local ret=0
   trap 'ret=1' ERR
 
-  local is_tici=0
   local pins=(
     49   # SOM_ST_IO
     134  # ST_BOOT0
@@ -355,15 +372,6 @@ function setup_gpios {
       33   # GPS_SAFEBOOT_N
       32   # GPS_RST_N
     )
-  elif grep -q tici /sys/firmware/devicetree/base/model; then
-    is_tici=1
-    # never export GPIO 41 on tici (SSD_3v3 EN)
-    pins+=(
-      30   # HUB_RST_N
-      33   # GPS_SAFEBOOT_N
-      32   # GPS_RST_N
-      1264 # POWER ALERT
-    )
   elif grep -q tizi /sys/firmware/devicetree/base/model; then
     pins+=(1264) # POWER ALERT
   fi
@@ -377,12 +385,6 @@ function setup_gpios {
   chgrp -f gpio "${nodes[@]}"
   chmod -f 770 "${nodes[@]}"
 
-  if [ "$is_tici" = 1 ]; then
-    # bring the onboard USB hub (internal panda + LTE modem) out of reset
-    echo out > /sys/class/gpio/gpio30/direction
-    echo 1 > /sys/class/gpio/gpio30/value
-  fi
-
   return $ret
 }
 
@@ -390,7 +392,6 @@ run_init mount_dsp
 run_init mount_firmware
 run_init mount_persist
 run_init mount_data
-run_init mount_nvme
 run_init mount_cache
 run_init mount_tmp
 run_init mount_var
@@ -403,6 +404,8 @@ run_init set_firmware_timeout
 run_init set_hostname
 run_init setup_devices
 run_init setup_gpios
+run_init tici_mount_nvme
+run_init tici_setup_gpios
 
 RET=0
 for pid in "${PIDS[@]}"; do
