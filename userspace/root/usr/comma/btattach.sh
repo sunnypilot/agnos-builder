@@ -4,7 +4,8 @@ set -e
 CMDLINE="$(cat /proc/cmdline)"
 SLOT="$(echo "$CMDLINE" | sed -e 's/^.*androidboot.slot_suffix=//' -e 's/ .*$//')"
 SERIAL="$(echo "$CMDLINE" | sed -e 's/^.*androidboot.serialno=//' -e 's/ .*$//')"
-[[ "$SERIAL" =~ ^[0-9a-fA-F]{8}$ ]] || { echo "unexpected serial '$SERIAL'"; exit 1; }
+[[ "$SERIAL" =~ ^[0-9a-fA-F]{1,8}$ ]] || { echo "unexpected serial '$SERIAL'"; exit 1; }
+SERIAL="$(printf '%08s' "$SERIAL" | tr ' ' '0')"
 # locally administered, unique per device
 ADDR="02:00:${SERIAL:0:2}:${SERIAL:2:2}:${SERIAL:4:2}:${SERIAL:6:2}"
 
